@@ -4,6 +4,6 @@ node_modules
 test-playground
 .env
 .vscode
-dist
+# dist — checked in so GitHub-based npm installs work without a build step
 ins.md
 code_context.txt
