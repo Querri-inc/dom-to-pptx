@@ -291,14 +291,15 @@ Returns: `Promise<Blob>` - Resolves with the generated PPTX file data (Blob).
 
 **Options Object:**
 
-| Key              | Type      | Default         | Description                                                                                                   |
-| :--------------- | :-------- | :-------------- | :------------------------------------------------------------------------------------------------------------ |
-| `fileName`       | `string`  | `"export.pptx"` | The name of the downloaded file.                                                                              |
-| `autoEmbedFonts` | `boolean` | `true`          | Automatically detect and embed used fonts.                                                                    |
-| `fonts`          | `Array`   | `[]`            | Manual array of font objects: `{ name, url }`.                                                                |
-| `skipDownload`   | `boolean` | `false`         | If `true`, the file is not downloaded automatically. Use the returned `Blob` for custom handling (upload).    |
-| `svgAsVector`    | `boolean` | `false`         | If `true`, keeps SVG elements as vectors (not rasterized). Enables "Convert to Shape" in PowerPoint.          |
-| `listConfig`     | `object`  | `undefined`     | Global overrides for list styles. Structure: `{ color: string, spacing: { before: number, after: number } }`. |
+| Key              | Type       | Default         | Description                                                                                                                                                                                                                                                                                                                   |
+| :--------------- | :--------- | :-------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fileName`       | `string`   | `"export.pptx"` | The name of the downloaded file.                                                                                                                                                                                                                                                                                              |
+| `autoEmbedFonts` | `boolean`  | `false`         | Automatically detect and embed used fonts. **Off unless you explicitly pass `true`** — see note below.                                                                                                                                                                                                                        |
+| `fonts`          | `Array`    | `[]`            | Manual array of font objects: `{ name, url }`.                                                                                                                                                                                                                                                                                |
+| `skipDownload`   | `boolean`  | `false`         | If `true`, the file is not downloaded automatically. Use the returned `Blob` for custom handling (upload).                                                                                                                                                                                                                    |
+| `svgAsVector`    | `boolean`  | `false`         | If `true`, keeps SVG elements as vectors (not rasterized). Enables "Convert to Shape" in PowerPoint.                                                                                                                                                                                                                          |
+| `listConfig`     | `object`   | `undefined`     | Global overrides for list styles. Structure: `{ color: string, spacing: { before: number, after: number } }`.                                                                                                                                                                                                                 |
+| `textFit`        | `'shrink'` | `undefined`     | Opt-in autofit. When set to `'shrink'`, every text box gets pptxgenjs's `fit: 'shrink'` (PowerPoint's "Shrink text on overflow" — `<a:normAutofit/>`). PowerPoint computes the actual font-scale reduction at render/open time, not this library — treat it as a hint, not a guarantee. Omit for current fixed-size behavior. |
 
 **List Configuration Example:**
 
@@ -314,10 +315,11 @@ listConfig: {
 ## Important Notes
 
 1.  **Fonts & CORS:**
-    - **Automatic Embedding:** Works perfectly for local fonts and external fonts served with correct CORS headers.
-    - **Google Fonts:** For auto-detection to work with Google Fonts, you must add `crossorigin="anonymous"` to your link tag:
+    - **Off by default:** `autoEmbedFonts` defaults to `false`. Pass `autoEmbedFonts: true` to opt in, or skip it entirely and pass explicit `fonts: [{ name, url }]` (see "Manual Font Configuration" above) — the explicit path doesn't depend on CSSOM access at all and is the more reliable option for CI/headless/CORS-locked environments.
+    - **Automatic Embedding (when opted in):** Works for local fonts and external fonts served with correct CORS headers. It works by reading `document.styleSheets` looking for `@font-face` rules — which means it needs CSSOM (not just network) access to each stylesheet.
+    - **Google Fonts / any cross-origin `<link>`:** the browser blocks CSSOM access to a cross-origin stylesheet's rules unless the `<link>` tag has `crossorigin="anonymous"` (and the response actually sends CORS headers, which Google Fonts does):
       `<link href="https://fonts.googleapis.com/..." rel="stylesheet" crossorigin="anonymous">`
-    - If a font cannot be accessed due to CORS, the library will log a warning and proceed without embedding it (PowerPoint will fallback to Arial).
+      Without it, reading `sheet.cssRules` throws a `SecurityError` for that stylesheet. This library catches that per-stylesheet (it will not crash your export), logs a `console.warn`, and simply finds no fonts in that sheet — so affected families silently fall through to `fonts: []` and PowerPoint falls back to a default font (usually Arial) for them. If you don't control the `<link>` tag (e.g. it's rendered by something else in your page), pass those fonts explicitly via `fonts: [{ name, url }]` instead of relying on auto-detection.
 
 2.  **Layout System:** The library does not "read" Flexbox or Grid definitions directly. It measures the final `x, y, width, height` of every element relative to the slide root and places them absolutely. This ensures 100% visual accuracy regardless of the CSS layout method used.
 

@@ -1,0 +1,184 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>dom-to-pptx color-parser fallback — manual browser harness</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        padding: 24px;
+      }
+      #slide {
+        width: 960px;
+        height: 540px;
+        position: relative;
+        background: white;
+        border: 1px solid #ccc;
+      }
+      /* Every one of these uses a CSS Color 4 function html2canvas's stock parser
+         does not know: oklch, oklab, lch, lab, hwb, color(), color-mix(). Before the
+         patch, html2canvas(node, {...}) would throw synchronously on the first one
+         it walks into (order depends on DOM traversal), aborting exportToPptx(). */
+      #oklch-text {
+        position: absolute;
+        top: 20px;
+        left: 20px;
+        color: oklch(0.55 0.2 260);
+        font-size: 28px;
+        font-weight: 700;
+        letter-spacing: 2px;
+      }
+      #oklab-bg {
+        position: absolute;
+        top: 80px;
+        left: 20px;
+        width: 300px;
+        height: 80px;
+        background-color: oklab(0.7 0.1 -0.1);
+      }
+      #lch-border {
+        position: absolute;
+        top: 180px;
+        left: 20px;
+        width: 300px;
+        height: 80px;
+        border: 6px solid lch(60% 40 200);
+      }
+      #hwb-shadow {
+        position: absolute;
+        top: 280px;
+        left: 20px;
+        width: 200px;
+        height: 60px;
+        background: white;
+        box-shadow: 8px 8px 0 hwb(200 20% 10%);
+      }
+      #color-fn {
+        position: absolute;
+        top: 20px;
+        left: 400px;
+        width: 200px;
+        height: 60px;
+        background-color: color(srgb 0.2 0.6 0.9);
+      }
+      #color-mix-fn {
+        position: absolute;
+        top: 100px;
+        left: 400px;
+        width: 200px;
+        height: 60px;
+        background-color: color-mix(in oklch, oklch(0.7 0.15 30), blue 40%);
+      }
+      #gradient-with-oklch {
+        position: absolute;
+        top: 180px;
+        left: 400px;
+        width: 200px;
+        height: 60px;
+        background-image: linear-gradient(to right, oklch(0.6 0.2 30), oklch(0.6 0.2 200));
+      }
+      /* IMPORTANT — read before trusting a PASS here as proof of the parser patch:
+         everything above (plain color/background/border/box-shadow/gradient-as-shape-fill)
+         is handled by dom-to-pptx's OWN parseColor() (src/utils.js), which has tolerated
+         oklch et al. since v1.1.4 — those never reach html2canvas's internal color parser
+         at all, so this whole page passing does NOT by itself prove this PR's patch works.
+         It's still a useful regression check (a Tailwind-v4-styled slide should export
+         without throwing), just not a targeted one.
+
+         dom-to-pptx only calls html2canvas for (a) icon elements (isIconElement()) and
+         (b) certain clipped/complex nodes (see prepareRenderItem in src/index.js) — and
+         several earlier branches (parseColor-backed SVG generation, image handling, etc.)
+         can intercept before either of those, so which DOM shapes actually reach
+         html2canvas's color parser is sensitive to dom-to-pptx's internal routing, not
+         just "does the element have an unsupported color". The wrapper below is a
+         best-effort attempt at path (b); it may or may not land on html2canvas depending
+         on that routing. It is NOT proof of the patch either way.
+
+         The one verification that DOES directly and reliably exercise the patched parser is
+         a same-page A/B: call the bundled html2canvas straight (bypassing dom-to-pptx)
+         against an oklch-styled element, once with the unpatched npm html2canvas and once
+         with build/patch-html2canvas-color-parser.js applied to it. Unpatched throws
+         "Attempting to parse an unsupported color function \"oklch\""; patched returns a
+         canvas whose pixels match the browser's own native oklch->sRGB conversion exactly
+         (verified: both produced identical RGBA for oklch(0.6 0.2 30), sampled via
+         getImageData and cross-checked against `ctx.fillStyle = 'oklch(...)'` in the same
+         browser). See the PR description for the exact steps if you want to reproduce this. */
+      #clip-wrapper {
+        position: absolute;
+        top: 260px;
+        left: 400px;
+        width: 200px;
+        height: 100px;
+        overflow: hidden;
+        background: #eee;
+      }
+      #clipped-oklch {
+        width: 220px;
+        height: 120px;
+        border-radius: 30px 10px 20px 5px;
+        background-image: linear-gradient(135deg, oklch(0.65 0.22 150), oklch(0.5 0.2 250));
+      }
+    </style>
+  </head>
+  <body>
+    <h1>dom-to-pptx color-parser fallback harness</h1>
+    <p>
+      Click "Run export" then check <code>#log</code> below and the browser devtools console. This
+      is an <strong>overall export smoke test</strong> — a Tailwind-v4-style slide full of CSS Color
+      4 functions (oklch/oklab/lch/hwb/color()/color-mix()) should export without throwing. PASS = a
+      non-empty Blob is produced. FAIL = an uncaught exception, or the exported blob is
+      empty/undefined. Read the comment above <code>#clip-wrapper</code> in this file's
+      &lt;style&gt; before treating a PASS here as proof of the html2canvas color-parser patch
+      specifically — most elements on this page are handled by dom-to-pptx's own (pre-existing)
+      color parsing and don't reach html2canvas at all.
+    </p>
+    <button id="run">Run export (skipDownload)</button>
+    <pre id="log" style="background: #eee; padding: 12px; white-space: pre-wrap"></pre>
+
+    <div id="slide">
+      <div id="oklch-text">oklch text</div>
+      <div id="oklab-bg"></div>
+      <div id="lch-border"></div>
+      <div id="hwb-shadow"></div>
+      <div id="color-fn"></div>
+      <div id="color-mix-fn"></div>
+      <div id="gradient-with-oklch"></div>
+      <div id="clip-wrapper"><div id="clipped-oklch"></div></div>
+    </div>
+
+    <!-- If you edit dist/dom-to-pptx.bundle.js and re-run this harness in the same tab,
+         hard-refresh (cmd/ctrl+shift+R) or bump this query string — Chrome will otherwise
+         keep serving the old script from cache. -->
+    <script src="../../dist/dom-to-pptx.bundle.js"></script>
+    <script>
+      const logEl = document.getElementById('log');
+      function log(msg) {
+        console.log('[harness]', msg);
+        logEl.textContent += msg + '\n';
+      }
+
+      document.getElementById('run').addEventListener('click', async () => {
+        logEl.textContent = '';
+        log('Starting export...');
+        try {
+          const blob = await window.domToPptx.exportToPptx('#slide', {
+            fileName: 'harness-test.pptx',
+            skipDownload: true,
+          });
+          if (blob && blob.size > 0) {
+            log(
+              'PASS: export completed without throwing. Blob size=' +
+                blob.size +
+                ' type=' +
+                blob.type
+            );
+          } else {
+            log('FAIL: export resolved but returned no usable blob: ' + blob);
+          }
+        } catch (e) {
+          log('FAIL: export threw: ' + (e && e.stack ? e.stack : e));
+        }
+      });
+    </script>
+  </body>
+</html>

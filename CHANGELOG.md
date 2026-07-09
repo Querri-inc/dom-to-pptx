@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **Resilient color parsing inside html2canvas**: the bundled/embedded html2canvas color parser no longer throws on CSS color functions it doesn't recognize (`oklch`, `oklab`, `lch`, `lab`, `hwb`, `color()`, `color-mix()`, and any future CSS Color 4/5 function). It now converts them via a canvas paint round-trip, matching this library's own `parseColor` normalization, and falls back to transparent black with a console warning if that also fails. This is a build-time patch applied to html2canvas's own source (see `build/patch-html2canvas-color-parser.js`) and ships in every dist artifact (`dom-to-pptx.mjs`, `.cjs`, and `.bundle.js`).
+- **`letter-spacing` → `charSpacing`**: computed `letter-spacing` is now read and converted to pptxgenjs's `charSpacing` (points). `normal`/`0` continues to emit nothing (no behavior change for content that doesn't set letter-spacing).
+- **`textFit: 'shrink'` option**: opt-in autofit. When set, every emitted text box gets `fit: 'shrink'`, which PowerPoint renders as "Shrink text on overflow" (`<a:normAutofit/>`). Default (unset) preserves current fixed-size text behavior exactly.
+
+### Documentation
+
+- Corrected the `autoEmbedFonts` default in the README from `true` to `false` (the code has never applied a default; this was a documentation bug). Added detail on the `crossorigin` requirement for CSSOM-based font auto-detection against cross-origin stylesheets (e.g. Google Fonts), and when to prefer explicit `fonts: [{ name, url }]` instead.
+
 ## [1.1.4] - 2026-01-19
 
 ### Added
