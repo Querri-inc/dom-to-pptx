@@ -1,6 +1,21 @@
 // src/index.js
 import * as PptxGenJSImport from 'pptxgenjs';
-import html2canvas from 'html2canvas';
+// Deep-import html2canvas's unbundled CJS module tree instead of the bare
+// specifier. html2canvas's default export (`main`/`browser` field) is an
+// already-rolled-up single file, which our own rollup config marks
+// `external` in the "Library" build (dist/dom-to-pptx.mjs/.cjs) — meaning
+// consumers resolve THEIR OWN copy of html2canvas from node_modules, not
+// whatever ships in this package. That copy is vanilla, upstream html2canvas
+// with no color-parser hardening (see build/patch-html2canvas-color-parser.js).
+// `dist/lib/index.js` is html2canvas's real, un-bundled module graph (same
+// public API, `exports.default` is the identical `html2canvas(element, opts)`
+// function) — importing it here means our rollup build inlines html2canvas
+// directly into every dist artifact we produce (mjs/cjs/bundle), so our
+// color-parser patch travels with the library regardless of what the
+// consuming app's own node_modules/html2canvas looks like. Do not change
+// this back to the bare `'html2canvas'` specifier without re-verifying the
+// patch still reaches every consumer.
+import html2canvas from 'html2canvas/dist/lib/index.js';
 import { PPTXEmbedFonts } from './font-embedder.js';
 import JSZip from 'jszip';
 
@@ -40,6 +55,12 @@ const PX_TO_INCH = 1 / PPI;
  * @param {boolean} [options.skipDownload=false] - If true, prevents automatic download
  * @param {Object} [options.listConfig] - Config for bullets
  * @param {boolean} [options.svgAsVector=false] - If true, keeps SVG as vector (for Convert to Shape in PowerPoint)
+ * @param {'shrink'} [options.textFit] - Opt-in text autofit. Default (undefined) preserves
+ *   the current behavior (fixed font size, no autofit). When set to 'shrink', every emitted
+ *   text box gets pptxgenjs's `fit: 'shrink'` option, which PowerPoint renders as
+ *   `<a:normAutofit/>` — "Shrink text on overflow". PowerPoint (not this library) computes
+ *   the actual font-scale/line-spacing reduction at render time, so this is a hint, not a
+ *   guarantee text will visually fit; it does not change any font-size math this library does.
  * @returns {Promise<Blob>} - Returns the generated PPTX Blob
  */
 export async function exportToPptx(target, options = {}) {
@@ -425,6 +446,17 @@ function isIconElement(node) {
 }
 
 /**
+ * Opt-in text-shrink autofit (see `options.textFit` on `exportToPptx`). Returns the extra
+ * pptxgenjs text option(s) to spread into every emitted text box's `options`, or `{}` when
+ * textFit isn't set — preserving today's behavior exactly (no `fit` key emitted at all).
+ * @param {Object} globalOptions
+ * @returns {{ fit?: 'shrink' }}
+ */
+function getTextFitOptions(globalOptions) {
+  return globalOptions?.textFit === 'shrink' ? { fit: 'shrink' } : {};
+}
+
+/**
  * Replaces createRenderItem.
  * Returns { items: [], job: () => Promise, stopRecursion: boolean }
  */
@@ -473,7 +505,15 @@ function prepareRenderItem(
               options: getTextStyle(style, config.scale),
             },
           ],
-          options: { x, y, w: unrotatedW, h: unrotatedH, margin: 0, autoFit: false },
+          options: {
+            x,
+            y,
+            w: unrotatedW,
+            h: unrotatedH,
+            margin: 0,
+            autoFit: false,
+            ...getTextFitOptions(globalOptions),
+          },
         },
       ],
       stopRecursion: false,
@@ -696,6 +736,7 @@ function prepareRenderItem(
           valign: 'top',
           margin: 0,
           autoFit: false,
+          ...getTextFitOptions(globalOptions),
           wrap: true,
         },
       });
@@ -1052,6 +1093,7 @@ function prepareRenderItem(
           margin: 0,
           wrap: true,
           autoFit: false,
+          ...getTextFitOptions(globalOptions),
         },
       });
     }
@@ -1161,6 +1203,7 @@ function prepareRenderItem(
           margin: 0,
           wrap: true,
           autoFit: false,
+          ...getTextFitOptions(globalOptions),
         };
         items.push({
           type: 'text',

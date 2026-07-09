@@ -3,6 +3,7 @@ import resolve from '@rollup/plugin-node-resolve';
 import commonjs from '@rollup/plugin-commonjs';
 import polyfillNode from 'rollup-plugin-polyfill-node';
 import json from '@rollup/plugin-json';
+import patchHtml2canvasColorParser from './build/patch-html2canvas-color-parser.js';
 
 const input = 'src/index.js';
 
@@ -39,11 +40,18 @@ const configLibrary = {
     },
   ],
   plugins: [
+    patchHtml2canvasColorParser(), // Must run before resolve/commonjs bundle html2canvas's source
     resolve({ preferBuiltins: true }), // Allow node resolution
     commonjs(),
     json(),
   ],
-  // Mark all dependencies as external so they aren't bundled into the .mjs/.cjs files
+  // Mark most dependencies as external so they aren't bundled into the .mjs/.cjs files.
+  // NOTE: 'html2canvas' is listed here for documentation/back-compat, but src/index.js
+  // imports the deep path 'html2canvas/dist/lib/index.js' (not the bare specifier), so
+  // Rollup's exact-string external match does NOT apply to it — html2canvas IS bundled
+  // into this "Library" output too, deliberately, so our color-parser patch (see
+  // build/patch-html2canvas-color-parser.js) ships with every consumer regardless of
+  // what html2canvas version/copy happens to be in their own node_modules.
   external: ['pptxgenjs', 'html2canvas', 'jszip', 'fonteditor-core', 'opentype.js', 'pako'],
   onwarn,
 };
@@ -71,6 +79,9 @@ const configBundle = {
     },
   },
   plugins: [
+    // 0. Same color-parser patch as the Library build (see config A above).
+    patchHtml2canvasColorParser(),
+
     // 1. JSON plugin (needed for some deps)
     json(),
 

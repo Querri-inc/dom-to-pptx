@@ -444,6 +444,21 @@ export function getTextStyle(style, scale) {
     }
   }
 
+  // --- Letter Spacing (Tracking) ---
+  // Map CSS `letter-spacing` to pptxgenjs's `charSpacing` (points). Computed style is either
+  // the keyword 'normal' or an absolute length in px (https://drafts.csswg.org/cssom/#resolved-values).
+  // Same px->pt conversion factor as font-size (0.75 = 96dpi px -> 72dpi pt), scaled by the
+  // same layout `scale` — but unlike font-size, do NOT floor: tracking is a small delta where
+  // rounding to an integer point would wipe out most real-world values (e.g. 0.5px @ scale<1).
+  let charSpacing = null;
+  const letterSpacingStr = style.letterSpacing;
+  if (letterSpacingStr && letterSpacingStr !== 'normal') {
+    const letterSpacingPx = parseFloat(letterSpacingStr);
+    if (!isNaN(letterSpacingPx) && letterSpacingPx !== 0) {
+      charSpacing = letterSpacingPx * 0.75 * scale;
+    }
+  }
+
   // --- Spacing (Margins) ---
   // Convert CSS margins (px) to PPTX Paragraph Spacing (pt).
   let paraSpaceBefore = 0;
@@ -464,6 +479,7 @@ export function getTextStyle(style, scale) {
     underline: style.textDecoration.includes('underline'),
     // Only add if we have a valid value
     ...(lineSpacing && { lineSpacing }),
+    ...(charSpacing !== null && { charSpacing }),
     ...(paraSpaceBefore > 0 && { paraSpaceBefore }),
     ...(paraSpaceAfter > 0 && { paraSpaceAfter }),
     // Map background color to highlight if present
